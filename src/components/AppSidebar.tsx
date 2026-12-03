@@ -7,6 +7,7 @@ import {
   Receipt,
   BarChart3,
   Truck,
+  CalendarDays,
 } from "lucide-react";
 import logo from "@/assets/elora-logo-light.png";
 import mark from "@/assets/elora-mark-light.png";
@@ -27,6 +28,7 @@ type NavItem = { title: string; url: string; icon: typeof LayoutDashboard };
 
 const adminItems: NavItem[] = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
+  { title: "Calendar", url: "/calendar", icon: CalendarDays },
   { title: "Clients", url: "/clients", icon: Users },
   { title: "Inventory", url: "/inventory", icon: Package },
   { title: "Orders", url: "/orders", icon: ShoppingCart },

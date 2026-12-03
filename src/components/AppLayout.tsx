@@ -12,7 +12,7 @@ import {
 import { LogOut, User as UserIcon, ShieldCheck, Truck } from "lucide-react";
 
 // Routes that distributors are not allowed to visit. They get bounced to /.
-const DISTRIBUTOR_BLOCKED = ["/inventory", "/reports", "/distributors"];
+const DISTRIBUTOR_BLOCKED = ["/inventory", "/reports", "/distributors", "/calendar"];
 
 export function AppLayout({ title, children }: { title: string; children: ReactNode }) {
   const { session, loading, user, role, isAdmin, isDistributor, splitPct, signOut } = useAuth();
