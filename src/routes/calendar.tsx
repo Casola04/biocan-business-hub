@@ -35,12 +35,15 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/calendar")({ component: CalendarPage });
 
+type Kind = "client" | "meeting" | "pickup" | "delivery" | "personal" | "other";
 type Appointment = {
   id: string;
   starts_at: string;
   duration_minutes: number;
+  kind: Kind;
+  title: string | null;
   client_id: string | null;
-  client_name: string;
+  client_name: string | null;
   notes: string | null;
   status: "scheduled" | "done" | "cancelled";
 };
@@ -48,6 +51,8 @@ type ClientLite = { id: string; name: string; phone: string | null };
 
 type FormState = {
   id: string | null;
+  kind: Kind;
+  title: string;
   client_id: string | null;
   client_name: string;
   date: string;
@@ -60,9 +65,20 @@ type FormState = {
 const DURATIONS = ["15", "30", "45", "60", "90", "120"];
 const STATUS_LABEL: Record<Appointment["status"], string> = { scheduled: "Scheduled", done: "Completed", cancelled: "Cancelled" };
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const KINDS: { value: Kind; label: string; chip: string; dot: string }[] = [
+  { value: "client", label: "Client visit", chip: "bg-[#f4ead8] text-[#6f531f]", dot: "bg-[#b0894f]" },
+  { value: "meeting", label: "Business meeting", chip: "bg-[#2c2823] text-[#f4ede2]", dot: "bg-[#2c2823]" },
+  { value: "pickup", label: "Order pickup", chip: "bg-[#e6efe6] text-[#3f6a4a]", dot: "bg-[#5f8a68]" },
+  { value: "delivery", label: "Delivery / drop-off", chip: "bg-[#e7edf3] text-[#3f5a73]", dot: "bg-[#5b7a96]" },
+  { value: "personal", label: "Personal", chip: "bg-[#f3e6e3] text-[#8a4a3c]", dot: "bg-[#b4533e]" },
+  { value: "other", label: "Other", chip: "bg-muted text-foreground", dot: "bg-muted-foreground" },
+];
+const KIND = Object.fromEntries(KINDS.map((k) => [k.value, k])) as Record<Kind, (typeof KINDS)[number]>;
+const labelOf = (a: { title: string | null; client_name: string | null; kind: Kind }) =>
+  a.title?.trim() || a.client_name?.trim() || KIND[a.kind].label;
 
 const emptyForm = (day: Date): FormState => ({
-  id: null, client_id: null, client_name: "", date: format(day, "yyyy-MM-dd"), time: "10:00",
+  id: null, kind: "client", title: "", client_id: null, client_name: "", date: format(day, "yyyy-MM-dd"), time: "10:00",
   duration: "30", status: "scheduled", notes: "",
 });
 
@@ -96,7 +112,7 @@ function CalendarPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("appointments")
-        .select("id, starts_at, duration_minutes, client_id, client_name, notes, status")
+        .select("id, starts_at, duration_minutes, kind, title, client_id, client_name, notes, status")
         .gte("starts_at", gridStart.toISOString())
         .lt("starts_at", addDays(gridEnd, 1).toISOString())
         .order("starts_at");
@@ -134,7 +150,7 @@ function CalendarPage() {
   function openEdit(a: Appointment) {
     const d = new Date(a.starts_at);
     setForm({
-      id: a.id, client_id: a.client_id, client_name: a.client_name, date: format(d, "yyyy-MM-dd"),
+      id: a.id, kind: a.kind ?? "client", title: a.title ?? "", client_id: a.client_id, client_name: a.client_name ?? "", date: format(d, "yyyy-MM-dd"),
       time: format(d, "HH:mm"), duration: String(a.duration_minutes), status: a.status, notes: a.notes ?? "",
     });
     setSearch("");
@@ -142,14 +158,16 @@ function CalendarPage() {
   }
 
   async function save() {
-    if (!form.client_name.trim()) return toast.error("Choose a client or type a name");
+    if (!form.client_name.trim() && !form.title.trim()) return toast.error("Add a title or who it's with");
     if (!form.date || !form.time) return toast.error("Pick a date and time");
     setSaving(true);
     const payload = {
       starts_at: new Date(`${form.date}T${form.time}`).toISOString(),
       duration_minutes: Number(form.duration),
+      kind: form.kind,
+      title: form.title.trim() || null,
       client_id: form.client_id,
-      client_name: form.client_name.trim(),
+      client_name: form.client_name.trim() || null,
       notes: form.notes.trim() || null,
       status: form.status,
       updated_at: new Date().toISOString(),
@@ -218,7 +236,7 @@ function CalendarPage() {
               </Button>
             </div>
             <Button className="h-10 rounded-full px-5 text-xs tracking-[0.14em]" onClick={() => openNew(selected ?? new Date())}>
-              <Plus className="mr-1.5 h-4 w-4" /> NEW APPOINTMENT
+              <Plus className="mr-1.5 h-4 w-4" /> NEW EVENT
             </Button>
           </div>
         </div>
@@ -268,12 +286,12 @@ function CalendarPage() {
                         key={a.id}
                         className={[
                           "flex items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-[11.5px]",
-                          a.status === "cancelled" ? "text-muted-foreground line-through" : "bg-accent text-foreground",
+                          a.status === "cancelled" ? "text-muted-foreground line-through" : KIND[a.kind ?? "client"].chip,
+                          a.status === "done" ? "opacity-60" : "",
                         ].join(" ")}
                       >
-                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot(a.status)}`} />
                         <span className="font-semibold tabular-nums">{format(new Date(a.starts_at), "h:mm")}</span>
-                        <span className="truncate">{a.client_name}</span>
+                        <span className="truncate">{labelOf(a)}</span>
                       </div>
                     ))}
                     {list.length > 3 && <span className="px-1.5 text-[11px] text-muted-foreground">+{list.length - 3} more</span>}
@@ -314,7 +332,13 @@ function CalendarPage() {
                             <Clock className="h-3.5 w-3.5 text-gold" />
                             {format(start, "h:mm a")} – {format(end, "h:mm a")}
                           </div>
-                          <div className={`mt-1 truncate text-base ${a.status === "cancelled" ? "line-through" : ""}`}>{a.client_name}</div>
+                          <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                            <span className={`h-1.5 w-1.5 rounded-full ${KIND[a.kind ?? "client"].dot}`} /> {KIND[a.kind ?? "client"].label}
+                          </div>
+                          <div className={`mt-0.5 truncate text-base ${a.status === "cancelled" ? "line-through" : ""}`}>{labelOf(a)}</div>
+                          {a.title && a.client_name && (
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><UserRound className="h-3 w-3" /> with {a.client_name}</div>
+                          )}
                           {c?.phone && (
                             <a href={`tel:${c.phone}`} className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
                               <Phone className="h-3 w-3" /> {c.phone}
@@ -350,7 +374,7 @@ function CalendarPage() {
                   );
                 })}
                 <Button className="mt-2 h-11 w-full rounded-full text-xs tracking-[0.14em]" onClick={() => openNew(selected)}>
-                  <Plus className="mr-1.5 h-4 w-4" /> ADD APPOINTMENT
+                  <Plus className="mr-1.5 h-4 w-4" /> ADD EVENT
                 </Button>
               </div>
             </>
@@ -366,27 +390,58 @@ function CalendarPage() {
           </DialogHeader>
           <div className="grid gap-4 py-2">
             <div className="grid gap-1.5">
-              <Label className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Client</Label>
+              <Label className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Type</Label>
+              <div className="flex flex-wrap gap-2">
+                {KINDS.map((k) => (
+                  <button
+                    key={k.value}
+                    type="button"
+                    onClick={() => setForm({ ...form, kind: k.value })}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition ${form.kind === k.value ? "border-[#2c2823] bg-[#2c2823] text-[#f4ede2]" : "border-border bg-card text-foreground hover:border-gold"}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${k.dot} ${form.kind === k.value ? "ring-1 ring-[#f4ede2]" : ""}`} /> {k.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Title <span className="normal-case tracking-normal">(optional)</span></Label>
+              <Input
+                className="h-11 rounded-xl"
+                placeholder={form.kind === "meeting" ? "e.g. Supplier meeting" : form.kind === "pickup" ? "e.g. Pick up order at Purolator" : "e.g. Follow-up visit"}
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">With <span className="normal-case tracking-normal">(a client or anyone)</span></Label>
               <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" className="h-11 justify-start rounded-xl font-normal">
                     <UserRound className="mr-2 h-4 w-4 text-gold" />
-                    {form.client_name ? form.client_name : <span className="text-muted-foreground">Search your clients…</span>}
-                    {form.client_name && !form.client_id && <span className="ml-auto rounded-full bg-gold/15 px-2 py-0.5 text-[10px] text-[#8a6a30]">NEW</span>}
+                    {form.client_name ? form.client_name : <span className="text-muted-foreground">Search clients or type any name…</span>}
+                    {form.client_name && !form.client_id && <span className="ml-auto rounded-full bg-gold/15 px-2 py-0.5 text-[10px] text-[#8a6a30]">NAME</span>}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
                   <Command shouldFilter={false}>
                     <CommandInput placeholder="Type a name or phone…" value={search} onValueChange={setSearch} />
                     <CommandList>
-                      <CommandEmpty>No matching clients.</CommandEmpty>
+                      <CommandEmpty>No matching clients — use the name above.</CommandEmpty>
+                      {form.client_name && (
+                        <CommandGroup>
+                          <CommandItem value="__clear__" onSelect={() => { setForm({ ...form, client_id: null, client_name: "" }); setPickerOpen(false); }}>
+                            <span className="text-muted-foreground">Clear (no one)</span>
+                          </CommandItem>
+                        </CommandGroup>
+                      )}
                       {search.trim() && (
                         <CommandGroup>
                           <CommandItem
                             value={"__new__" + search}
                             onSelect={() => { setForm({ ...form, client_id: null, client_name: search.trim() }); setPickerOpen(false); }}
                           >
-                            <Plus className="mr-2 h-4 w-4 text-gold" /> Use “{search.trim()}” (not in client list)
+                            <Plus className="mr-2 h-4 w-4 text-gold" /> Use “{search.trim()}”
                           </CommandItem>
                         </CommandGroup>
                       )}
@@ -443,7 +498,7 @@ function CalendarPage() {
               </Label>
               <Textarea
                 rows={5}
-                placeholder="What they're picking up, payment, reminders…"
+                placeholder="Details, address, what's being picked up, reminders…"
                 className="rounded-xl bg-[#fbf7ef] leading-relaxed"
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -462,7 +517,7 @@ function CalendarPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this appointment?</AlertDialogTitle>
             <AlertDialogDescription>
-              {toDelete && `${toDelete.client_name} · ${format(new Date(toDelete.starts_at), "MMM d, h:mm a")}. This can't be undone.`}
+              {toDelete && `${labelOf(toDelete)} · ${format(new Date(toDelete.starts_at), "MMM d, h:mm a")}. This can't be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
